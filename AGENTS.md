@@ -22,7 +22,8 @@ are there, and only then offer to delete the old folder. Never delete anything w
 - Run: `python -m studio.server` (settings from `.env`; see `.env.example`). Needs Python 3.10+ and `ffmpeg`.
 - The English speech model (about 480 MB) downloads by itself on first start; `python -m studio.fetch_model` gets it
   ahead of time. Other spoken languages (Arabic, about 107 MB) download only when asked for, in Settings → Speech
-  models or with `python -m studio.fetch_model ar`.
+  models or with `python -m studio.fetch_model ar`. Telugu is sideloaded (no published copy): see README.md,
+  "Videos in Telugu", or `python -m studio.fetch_model te path/to/archive.tar.bz2`.
 - Tests: `python tests/run.py`. It starts a throwaway copy on a spare port with an empty data folder. Run it
   before and after any change to `studio/`. No keys needed.
 - To try a risky change by hand without touching real data:
@@ -42,6 +43,7 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/transcribe.py`, `studio/asr_worker.py` | Speech to text, here or on a second machine, one model per spoken language |
 | `studio/fetch_model.py` | The speech models (`MODELS`: one row per spoken language) and downloading them |
 | `tools/export_arabic_model.py` | How the Arabic model was converted for sherpa-onnx (run once, on Google Colab) |
+| `tools/export_telugu_model.py` | The same for AI4Bharat's Telugu model (gated; a Conformer, so its settings are read from it) |
 | `studio/render.py` | Cutting, layouts and captions (ffmpeg and Pillow) |
 | `studio/media.py` | Downloading (yt-dlp), probing, audio |
 | `studio/auth.py`, `studio/account.py`, `studio/admin.py` | Sign-in, deleting things, the admin dashboard |
@@ -61,7 +63,11 @@ are there, and only then offer to delete the old folder. Never delete anything w
   is all; otherwise add one function that returns `(parsed JSON, tokens in, tokens out)`.
 - **Adding a spoken language**: add a row to `MODELS` in `studio/fetch_model.py`. Any NVIDIA NeMo transducer model
   exported for sherpa-onnx works; its word pieces must mark word starts with `▁`. The language a video is in comes
-  from `options["lang"]` (or a creator's `lang`) and is passed to `transcribe.transcribe(..., lang=...)`.
+  from `options["lang"]` (or a creator's `lang`) and is passed to `transcribe.transcribe(..., lang=...)`. A model with
+  no published copy gets an empty address: `fetch_model.available()` is then false until one is set in `.env` or its
+  folder is put in place, and the pages say how to add it instead of offering a download.
+- **Matching words in any script**: use `roman.word_key()`, not `\w` or `isalnum()`. Those drop the vowel signs of
+  Telugu and Hindi (కొత్త would become కతత).
 - **Clips are rendered in a short temporary folder** and moved into place (`render.render_clip`): ffmpeg's caption
   step cannot open paths longer than 260 characters on Windows.
 - **Secrets** are read from the environment or from files named by `*_FILE` settings. Never write a key, a real

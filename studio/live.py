@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import (adskip, alerts, auth, brain, capture, config, creators, ctx, facecam, games, hashtags, jobs, load, media,
-               render, transcribe, usage)
+               render, roman, transcribe, usage)
 
 # ":username!user@host PRIVMSG #channel :the message"
 _NICK = re.compile(r"(?m)^:([A-Za-z0-9_]{2,25})!")
@@ -1165,8 +1165,9 @@ def recover(job):
 
 
 def _plain(word: str) -> str:
-    """A word reduced to its letters and digits, in any alphabet (no Arabic vowel marks), for matching words up."""
-    return re.sub(r"[^\w']|_", "", transcribe.ARABIC_MARKS.sub("", word.lower()))
+    """A word reduced to its letters and digits, in any alphabet (no Arabic vowel marks), for matching words up.
+    Telugu and Hindi vowel signs stay: they are part of the letter (కొత్త, not కతత)."""
+    return roman.word_key(transcribe.ARABIC_MARKS.sub("", word.lower()))
 
 
 def attach(job) -> bool:

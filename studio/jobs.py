@@ -434,7 +434,7 @@ def _tags(v) -> list:
     raw = v if isinstance(v, list) else str(v or "").replace(",", " ").split()
     out = []
     for t in raw:
-        t = re.sub(r"[^\w]", "", str(t).lstrip("#"))[:40]
+        t = roman.word_key(str(t).lstrip("#"), keep="_")[:40]     # letters in any script, their vowel signs too
         if t and t.lower() not in (x.lower() for x in out):
             out.append(t)
     return out[:30]

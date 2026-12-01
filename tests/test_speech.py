@@ -1,5 +1,6 @@
-"""Speech models for other spoken languages (Arabic first): downloading one only when asked, removing it, choosing
-the language for a video or a creator, Arabic words, and the second machine never using the wrong language's model.
+"""Speech models for other spoken languages (Arabic, then Telugu): downloading one only when asked, removing it,
+choosing the language for a video or a creator, Arabic and Telugu words, Telugu sideloaded from a file, and the second
+machine never using the wrong language's model.
 Runs against the code directly, with its own empty data folder; nothing is downloaded."""
 import hashlib
 import io
@@ -68,7 +69,7 @@ def fake_open(url, timeout=None):
 
 
 # ---- the list of models, and where Arabic comes from
-check("English and Arabic are known", sorted(fetch_model.MODELS), ["ar", "en"])
+check("English, Arabic and Telugu are known", sorted(fetch_model.MODELS), ["ar", "en", "te"])
 check("Arabic is downloaded from its own address, not English's", fetch_model.MODELS["ar"][2] != fetch_model.MODELS["en"][2], True)
 check("Arabic's address names one fixed version of the file, not the latest",
       fetch_model.MODELS["ar"][2], lambda u: "/resolve/main/" not in u and re.search(r"/resolve/[0-9a-f]{40}/", u))
@@ -102,7 +103,7 @@ check("...and so does loading the model for transcribing", ("Speech models" in s
 # ---- the routes: list, download, remove
 r = c.get("/api/speech").json()["models"]
 check("the page lists both languages with their size", [(m["lang"], m["state"], m["size_mb"] > 0) for m in r],
-      [("en", "missing", True), ("ar", "missing", True)])
+      [("en", "missing", True), ("ar", "missing", True), ("te", "missing", True)])
 check("an unknown language is refused", c.post("/api/speech/xx", headers=ORIGIN).status_code, 400)
 check("another website cannot start a download", c.post("/api/speech/ar", headers={"Origin": "https://evil.example"}).status_code, 403)
 check("...and nothing was downloaded", downloads, [])
@@ -121,7 +122,7 @@ tampered.clear()
 downloads.clear()
 check("the owner can start the Arabic download", c.post("/api/speech/ar", headers=ORIGIN).status_code, 200)
 for _ in range(100):
-    if fetch_model.status("ar") == "ready":
+    if fetch_model.status("ar") == "ready" and not fetch_model.state["ar"]["doing"]:   # ready, and tidied up after
         break
     time.sleep(0.05)
 check("Arabic arrives whole, in its own folder", (fetch_model.ready("ar"), sorted(p.name for p in fetch_model.folder("ar").iterdir())),
@@ -157,6 +158,75 @@ with ctx.as_user(auth.local_user().id):
         said = str(e)
     check("recording an Arabic creator without the model says what to do", "Speech models" in said, True)
 
+# ---- Telugu: sideloaded, so there is nothing to download from until an address is set
+check("Telugu has no address of its own", (fetch_model.MODELS["te"][2], fetch_model.available("te")), ("", False))
+check("...and its credit names AI4Bharat and the MIT licence", fetch_model.MODELS["te"][4], lambda s: "AI4Bharat" in s and "MIT" in s)
+check("the page says Telugu can't be downloaded, but Arabic can",
+      [(m["lang"], m["available"]) for m in c.get("/api/speech").json()["models"]], [("en", True), ("ar", True), ("te", False)])
+check("...and so does every page's status", c.get("/api/status").json()["speech"]["te"]["available"], False)
+before = len(downloads)
+r = c.post("/api/speech/te", headers=ORIGIN)
+check("asking to download Telugu says how to add it by hand, and downloads nothing",
+      (r.status_code, "PEAKCUT_ASR_MODEL_TE_URL" in r.json().get("detail", ""), len(downloads) - before), (400, True, 0))
+check("...the reason stays on the Speech models page", "added by hand" in fetch_model.state["te"]["error"], True)
+try:
+    fetch_model.ensure("te", start=False)
+    said = ""
+except RuntimeError as e:
+    said = str(e)
+check("a Telugu video without the model says how to add it", "PEAKCUT_ASR_MODEL_TE_URL" in said and "Videos in Telugu" in said, True)
+check("a video can be marked as Telugu", jobs.clean_options({"lang": "te"}), {"lang": "te"})
+check("a creator can speak Telugu", creators._clean({"lang": "te"}), {"lang": "te"})
+
+# a folder put in place by hand is used as it is: no address needed
+te_dir = fetch_model.folder("te")
+te_dir.mkdir(parents=True)
+for n in ("tokens.txt", "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"):
+    (te_dir / n).write_bytes(b"model")
+check("a Telugu folder copied into the models folder is ready", (fetch_model.ready("te"), fetch_model.available("te"), fetch_model.status("te")),
+      (True, True, "ready"))
+check("...and can be removed like any other", (c.delete("/api/speech/te", headers=ORIGIN).status_code, te_dir.exists()), (200, False))
+
+# the archive given as a path: in .env, or once on the command line. Each run has its own empty data folder.
+te_tar = Path(tempfile.mkdtemp(prefix="pc-te-")) / "telugu.tar.bz2"
+te_tar.write_bytes(ARCHIVES["te"])
+te_sha = hashlib.sha256(ARCHIVES["te"]).hexdigest()
+
+
+def side(code, **env):
+    data = tempfile.mkdtemp(prefix="pc-side-")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         env={**os.environ, "PEAKCUT_DATA": data, "PEAKCUT_FETCH_MODEL": "0", **env})
+    shutil.rmtree(data, ignore_errors=True)
+    return "\n".join(x for x in (out.stdout + out.stderr).splitlines() if x.strip() and "speech model" not in x)
+
+
+got = side("from studio import fetch_model as f; print(f.MODELS['te'][2].startswith('file:'), f.available('te')); "
+           "f.ensure('te'); print(f.ready('te'), sorted(p.name for p in f.folder('te').iterdir()))",
+           PEAKCUT_ASR_MODEL_TE_URL=str(te_tar), PEAKCUT_ASR_MODEL_TE_SHA256=te_sha)
+check("a path in PEAKCUT_ASR_MODEL_TE_URL is read as a file, checked, and unpacked",
+      got.splitlines(), ["True True", "True ['decoder.int8.onnx', 'encoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']"])
+got = side("from studio import fetch_model as f\ntry:\n f.ensure('te')\nexcept RuntimeError as e:\n print('refused', f.ready('te'))",
+           PEAKCUT_ASR_MODEL_TE_URL=str(te_tar), PEAKCUT_ASR_MODEL_TE_SHA256="0" * 64)
+check("...a sideloaded archive with the wrong fingerprint is refused", got, "refused False")
+got = side("import sys; from studio import fetch_model as f; sys.argv = ['x', 'te', sys.argv[1]]; f.main(); print(f.ready('te'))"
+           .replace("sys.argv[1]", repr(str(te_tar))))
+check("python -m studio.fetch_model te <archive> sideloads it", got.splitlines()[-1], "True")
+got = side("import sys; from studio import fetch_model as f; sys.argv = ['x', 'te', 'no/such/file.tar.bz2']; f.main()")
+check("...and a wrong path says so", got, lambda s: "no such file" in s.lower() or "There is no file" in s)
+shutil.rmtree(te_tar.parent, ignore_errors=True)
+
+# ---- Telugu words: vowel signs are part of the letter, never dropped
+tokens = ["▁నే", "ను", "▁కొ", "త్త", "▁వీడియో", "▁చే", "స్తు", "న్నా", "ను", ".", "▁ok"]
+words = transcribe._words(tokens, [i * 0.1 for i in range(len(tokens))], 0, 32000)
+check("Telugu pieces join into whole words, with their vowel signs", [w["w"] for w in words],
+      ["నేను", "కొత్త", "వీడియో", "చేస్తున్నాను.", "ok"])
+check("live word matching keeps Telugu vowel signs (kotta is not katata)", (live._plain("కొత్త!"), live._plain("కత")), ("కొత్త", "కత"))
+from studio import account  # noqa: E402
+check("hashtags and file names keep them too",
+      (jobs._tags(["#తెలుగు", "#Telugu_Vlogs"]), account.clip_title_name({"title": "కొత్త వీడియో!"})),
+      (["తెలుగు", "Telugu_Vlogs"], "కొత్త వీడియో"))
+
 # ---- Arabic words
 tokens = ["▁ال", "ك", "ت", "ا", "بُ", "▁جـ", "ميل", "،", "▁ok"]
 words = transcribe._words(tokens, [0.0, 0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 1.0], 0, 32000)
@@ -168,10 +238,21 @@ from studio import roman  # noqa: E402
 check("Arabic without the AI is spelled in Roman letters the caption font can draw, hamza and commas too",
       roman.to_roman("قابلت نوران أنا، إن شاء الله؟"), lambda t: not roman.OTHER_SCRIPT.search(t) and "," in t and "?" in t)
 
+check("Telugu without the AI is spelled in Roman letters the caption font can draw",
+      [roman.to_roman(t) for t in ("నేను చాలా బాగున్నాను", "కొత్త వీడియో", "అంటే", "౨౦౨౬ లో", "సబ్‌స్క్రైబ్ చేయండి")],
+      ["nenu chala bagunnanu", "kotta video", "ante", "2026 lo", "subscribe cheyandi"])
+check("...every bit of it drawable, and Telugu is known to need it",
+      (roman.drawable(roman.to_roman("ఎందుకు రా బ్రో? శ్రీకాకుళం")), roman.needs_roman("తెలుగు"), roman.words([{"w": "నేను", "s": 0, "e": 1}])),
+      (True, True, [{"w": "nenu", "s": 0, "e": 1}]))
+
 # ---- the AI is told about English words in Arabic letters, only when the transcript is in Arabic letters
 arabic = "[1] " + "مرحبا بكم في الحلقة الجديدة سبسكرايب " * 3
 check("an Arabic transcript gets the note", brain.ARABIC_NOTE in brain._rules(15, 60, arabic), True)
 check("an English one does not", brain.ARABIC_NOTE in brain._rules(15, 60, "[1] hello and welcome back " * 5), False)
+telugu = "[1] " + "నేను కొత్త వీడియో చేస్తున్నాను సబ్‌స్క్రైబ్ " * 3
+check("a Telugu transcript gets its own note, not the Arabic one",
+      (brain.TELUGU_NOTE in brain._rules(15, 60, telugu), brain.ARABIC_NOTE in brain._rules(15, 60, telugu)), (True, False))
+check("...and an English one gets neither", brain.TELUGU_NOTE in brain._rules(15, 60, "[1] hello and welcome back " * 5), False)
 
 # ---- the second machine: never the wrong language's model
 class Reply:
@@ -207,6 +288,13 @@ except transcribe.RemoteLacks:
 check("a machine without the Arabic model says so", got, "refused")
 httpx.post = lambda *a, **k: Reply(200, dict(old, lang="ar"))
 check("a machine with the Arabic model is used", transcribe._decode_remote(piece, "ar"), [(["▁hi"], [0.0])])
+httpx.post = lambda *a, **k: Reply(200, dict(old, lang="ar"))
+try:
+    transcribe._decode_remote(piece, "te")
+    got = "used"
+except transcribe.RemoteLacks:
+    got = "refused"
+check("an Arabic answer is never used for Telugu", got, "refused")
 httpx.post = real_post
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
