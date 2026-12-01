@@ -772,7 +772,8 @@ def status(request: Request):
 def _speech_brief() -> dict:
     """Which spoken languages can be transcribed here: for the language choice when adding a video."""
     from . import fetch_model
-    return {k: {"label": m[0], "size_mb": m[3], "state": fetch_model.status(k)} for k, m in fetch_model.MODELS.items()}
+    return {k: {"label": m[0], "size_mb": m[3], "state": fetch_model.status(k), "available": fetch_model.available(k)}
+            for k, m in fetch_model.MODELS.items()}
 
 
 def _ask_rating() -> bool:
@@ -2255,6 +2256,7 @@ def speech_list(request: Request):
     from . import fetch_model
     return {"models": [{"lang": k, "label": m[0], "size_mb": m[3], "credit": m[4], "state": fetch_model.status(k),
                         "percent": fetch_model.state[k]["percent"], "error": fetch_model.state[k]["error"],
+                        "available": fetch_model.available(k),
                         "default": k == fetch_model.DEFAULT} for k, m in fetch_model.MODELS.items()]}
 
 
@@ -2262,7 +2264,10 @@ def speech_list(request: Request):
 def speech_download(request: Request, lang: str):
     _admin(request)
     from . import fetch_model
-    fetch_model.start(_speech_lang(lang))
+    try:
+        fetch_model.start(_speech_lang(lang))
+    except ValueError as e:          # a sideloaded language with no address set: how to add it instead
+        raise HTTPException(400, str(e))
     ctx.bump()
     return speech_list(request)
 

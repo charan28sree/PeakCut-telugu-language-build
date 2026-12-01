@@ -10,6 +10,7 @@ import queue
 import re
 import threading
 import time
+import unicodedata
 
 import numpy as np
 
@@ -262,7 +263,7 @@ def _words(tokens, timestamps, a: int, b: int) -> list:
             gap = True      # a space on its own: whatever comes next starts a new word ("in" "120", not "in120")
             continue
         gap = False
-        is_punct = all(not c.isalnum() for c in piece)
+        is_punct = all(not c.isalnum() and not unicodedata.category(c).startswith("M") for c in piece)   # a vowel sign is not punctuation
         if cur is None or (new_word and not is_punct):
             if cur:
                 out.append(cur)

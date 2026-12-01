@@ -6,7 +6,11 @@ add a row to MODELS: any NVIDIA NeMo transducer model exported for sherpa-onnx w
 
 A model is unpacked next to where it will live and moved into place only when it is whole, so a download that was
 cut off can never leave half a model behind. When a model's fingerprint (SHA-256) is known, the downloaded file is
-checked against it before anything is unpacked. (python -m studio.fetch_model [language] gets one ahead of time.)"""
+checked against it before anything is unpacked. (python -m studio.fetch_model [language] gets one ahead of time.)
+
+A language with no published copy (Telugu) is sideloaded: its archive's address or path is set in .env, or given once
+on the command line (python -m studio.fetch_model te path/to/archive.tar.bz2), and it is checked and unpacked the
+same way."""
 import hashlib
 import shutil
 import sys
@@ -14,6 +18,7 @@ import tarfile
 import threading
 import time
 import urllib.request
+from pathlib import Path
 
 from . import config, safe
 
@@ -27,6 +32,9 @@ MODELS = {
            "Parakeet TDT 0.6b v2 by NVIDIA (CC-BY-4.0)", ""),
     "ar": ("Arabic", config.ASR_MODEL_AR, config.ASR_MODEL_AR_URL, 107,
            "FastConformer Arabic by NVIDIA (CC-BY-4.0)", config.ASR_MODEL_AR_SHA256),
+    # Sideloaded: its address is set in .env (PEAKCUT_ASR_MODEL_TE_URL), or its folder is put in the models folder.
+    "te": ("Telugu", config.ASR_MODEL_TE, config.ASR_MODEL_TE_URL, 108,
+           "IndicConformer Telugu by AI4Bharat (MIT)", config.ASR_MODEL_TE_SHA256),
 }
 DEFAULT = "en"
 WAIT = 60   # seconds of silence from the connection before giving up, so a stalled download cannot hang everything
@@ -59,6 +67,18 @@ def ready(lang: str = DEFAULT) -> bool:
     return all(any(d.glob(f"{part}*.onnx")) for part in ("encoder", "decoder", "joiner"))
 
 
+def available(lang: str) -> bool:
+    """Can this model be had here: it is already here, or there is an address to download it from? A sideloaded
+    language (Telugu) has no address until one is set in .env."""
+    return ready(lang) or bool(MODELS[lang][2])
+
+
+def _no_address(lang: str) -> str:
+    return (f"The {label(lang)} speech model isn't published for download, so it is added by hand. Put the address "
+            f"or path of its archive in .env as PEAKCUT_ASR_MODEL_{lang.upper()}_URL and restart PeakCut, or unpack "
+            f"the {MODELS[lang][1]} folder into {config.MODELS_DIR}. README.md, \"Videos in Telugu\", explains how.")
+
+
 def status(lang: str) -> str:
     """'ready', 'downloading' or 'missing'."""
     return "ready" if ready(lang) else "downloading" if state[lang]["doing"] else "missing"
@@ -75,8 +95,13 @@ def ensure(lang: str = DEFAULT, start: bool = True) -> None:
             time.sleep(1)
         if ready(lang):
             return
+        if not available(lang):
+            raise RuntimeError(_no_address(lang))
         raise RuntimeError(f"{label(lang)} needs its speech model, which isn't on this computer yet. "
                            "Add it in Settings → Speech models (an admin can do this), then try again.")
+    if not available(lang):
+        state[lang]["error"] = _no_address(lang)
+        raise RuntimeError(state[lang]["error"])
     with _locks[lang]:
         if not ready(lang):
             _fetch(lang)
@@ -141,6 +166,9 @@ def start(lang: str) -> None:
     """Begin downloading in the background (from the pages); progress is in state[lang]."""
     if ready(lang) or state[lang]["doing"]:
         return
+    if not available(lang):                                # nothing to download from: say how to add it instead
+        state[lang].update(percent=0, error=_no_address(lang))
+        raise ValueError(state[lang]["error"])
     state[lang].update(doing=True, percent=0, error="")    # shown as downloading straight away
 
     def run():
@@ -182,7 +210,15 @@ def main():
     if ready(lang):
         print(f"{label(lang)} speech model already present.")
         return
-    ensure(lang)
+    if len(sys.argv) > 2:          # an archive given here: an address, or a path on this computer (sideloading)
+        src = sys.argv[2] if "://" in sys.argv[2] else Path(sys.argv[2]).expanduser().resolve().as_uri()
+        if src.startswith("file:") and not Path(sys.argv[2]).expanduser().is_file():
+            raise SystemExit(f"There is no file at {sys.argv[2]}.")
+        MODELS[lang] = MODELS[lang][:2] + (src,) + MODELS[lang][3:]
+    try:
+        ensure(lang)
+    except RuntimeError as e:
+        raise SystemExit(str(e)) from None
 
 
 if __name__ == "__main__":

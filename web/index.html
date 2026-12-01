@@ -3608,13 +3608,13 @@ function drawAdd(variant) {
 const LAYOUT_SHORT = {blur:"Blurred fill", zoom:"Zoomed in", crop:"Fill screen", left:"Keep left", right:"Keep right", fit:"Black bars", split:"Split screen", gameplay:"Gameplay + facecam", podcast:"Podcast split"};
 /* The language spoken in the video picks which speech model writes the transcript. Languages other than English
    need their model downloaded once (Settings → Speech models). */
-const LANG_NATIVE = {ar:"العربية"};
+const LANG_NATIVE = {ar:"العربية", te:"తెలుగు"};
 const speechLangs = () => S.status.speech || {en:{label:"English", state:"ready", size_mb:0}};
 const langName = k => { const m = speechLangs()[k]; return m ? m.label + (LANG_NATIVE[k] ? " · " + LANG_NATIVE[k] : "") : k; };
 function langSeg(val) {
   const L = speechLangs(); if (!L[val]) val = "en";
   return `<div class="ob"><div class="ot">Spoken language</div><input type="hidden" id="o_lang" value="${esc(val)}"><div class="seg" role="group" aria-label="Spoken language">${Object.entries(L).map(([k, m]) =>
-    `<button type="button" data-seg="o_lang" data-v="${esc(k)}" aria-pressed="${k === val}">${esc(langName(k))}<small>${k === "en" ? "Default" : m.state === "ready" ? "Ready" : m.state === "downloading" ? "Downloading" : `Adds ${esc(m.size_mb)} MB once`}</small></button>`).join("")}</div></div>`;
+    `<button type="button" data-seg="o_lang" data-v="${esc(k)}" aria-pressed="${k === val}">${esc(langName(k))}<small>${k === "en" ? "Default" : m.state === "ready" ? "Ready" : m.state === "downloading" ? "Downloading" : m.available === false ? "Added by hand" : `Adds ${esc(m.size_mb)} MB once`}</small></button>`).join("")}</div></div>`;
 }
 function setLang(v) {   // when the creator is changed in the add bar, their language comes with them
   const i = $("#o_lang"); if (!i || !speechLangs()[v]) return;
@@ -3916,9 +3916,9 @@ function langNote(A, lang) {
   const onlyYT = !A.files.length && A.links.length && A.links.every(l => /youtu\.?be/i.test(l.url));
   $("#langnote")?.remove();
   $("#addform .composer-bar").insertAdjacentHTML("afterend", `<div class="note" id="langnote" style="margin:12px 0 0">${ic("down")}<span>
-    <b>${esc(sp.label)} needs its speech model first.</b> ${admin ? `It's about ${esc(sp.size_mb)} MB and is downloaded once. Your videos start as soon as it's here.` : `Ask your admin to add ${esc(sp.label)} in Settings → Speech models.`}
+    <b>${esc(sp.label)} needs its speech model first.</b> ${sp.available === false ? `It isn't published for download, so it is added by hand: ${admin ? "see Settings → Speech models." : `ask your admin to add ${esc(sp.label)}.`}` : admin ? `It's about ${esc(sp.size_mb)} MB and is downloaded once. Your videos start as soon as it's here.` : `Ask your admin to add ${esc(sp.label)} in Settings → Speech models.`}
     ${onlyYT ? `<br><span class="sub">YouTube videos with their own ${esc(sp.label)} captions also work without it.</span>` : ""}
-    <span class="row" style="margin-top:10px">${admin ? `<button type="button" class="btn sm primary" data-act="langdl" data-v="${esc(lang)}">Download and make clips</button>` : ""}
+    <span class="row" style="margin-top:10px">${admin && sp.available !== false ? `<button type="button" class="btn sm primary" data-act="langdl" data-v="${esc(lang)}">Download and make clips</button>` : ""}
     ${onlyYT ? `<button type="button" class="btn sm" data-act="langgo" data-v="${esc(lang)}">Make clips with YouTube's captions</button>` : ""}
     <button type="button" class="btn sm ghost" data-act="langno">Cancel</button></span></span></div>`);
 }
@@ -5903,10 +5903,11 @@ async function drawSettings() {
       const r = await api("/api/speech");
       body.innerHTML = `<section class="set-sec"><h2>Speech models</h2><p class="help">PeakCut writes down what is said in a video with a speech model that runs on this computer, one per language. English is always here. Add another language to clip videos spoken in it, then choose that language when adding a video, or on a creator's Setup.</p>
         <div class="speech-list">${r.models.map(m => `<div class="speech-row"><div class="speech-info"><b>${esc(langName(m.lang))}</b><span class="sub">${esc(m.size_mb)} MB · ${esc(m.credit)}</span>
-            ${m.state === "downloading" ? `<div class="bar"><i style="width:${m.percent}%"></i></div>` : ""}${m.error && m.state === "missing" ? `<span class="sub" style="color:var(--bad)">The last download failed. Check the internet connection and try again.</span>` : ""}</div>
+            ${m.state === "downloading" ? `<div class="bar"><i style="width:${m.percent}%"></i></div>` : ""}${!m.available && m.state === "missing" ? `<span class="sub">Not published for download: added by hand. Set PEAKCUT_ASR_MODEL_${esc(m.lang.toUpperCase())}_URL in .env to its archive and restart, or run <code>python -m studio.fetch_model ${esc(m.lang)} path/to/archive.tar.bz2</code>. See README.md.</span>`
+              : m.error && m.state === "missing" ? `<span class="sub" style="color:var(--bad)">The last download failed: ${esc(m.error)}</span>` : ""}</div>
           <div class="row">${m.state === "ready" ? `<span class="pill ok">${ic("check")}Ready</span>${m.default ? "" : `<button class="btn sm ghost" data-act="speechdel" data-v="${esc(m.lang)}">${ic("trash")}Remove</button>`}`
             : m.state === "downloading" ? `<span class="pill">Downloading ${esc(m.percent)}%</span>`
-            : `<button class="btn sm" data-act="speechget" data-v="${esc(m.lang)}">${ic("down")}Download</button>`}</div></div>`).join("")}</div></section>`;
+            : m.available ? `<button class="btn sm" data-act="speechget" data-v="${esc(m.lang)}">${ic("down")}Download</button>` : `<span class="pill">Added by hand</span>`}</div></div>`).join("")}</div></section>`;
       clearTimeout(S.speechTimer);
       if (r.models.some(m => m.state === "downloading")) S.speechTimer = setTimeout(() => { if (S.stab === "speech" && $("#sform")) drawSettings(); }, 1500);
       else if (S.speechTimer) { S.speechTimer = null; S.status = await api("/api/status"); }

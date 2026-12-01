@@ -1,4 +1,5 @@
 """Hindi and Urdu in Roman letters ("Hinglish"), for captions: चूना जो उसको -> chuna jo usko, یار کیا ہے -> yaar kya hai.
+Telugu too ("Tenglish"): నేను చాలా బాగున్నాను -> nenu chala bagunnanu.
 
 Not a translation: the same word, spelled the way people type it in chats. The AI does this when it tidies a
 clip's captions (brain.fix_caption_words); this is the fallback for when there is no AI, or it missed a word, so
@@ -30,15 +31,29 @@ DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 OTHER_SCRIPT = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")   # Urdu / Arabic letters
 
 
+TELUGU = re.compile(r"[\u0C00-\u0C7F]")
+
+
+def word_key(text: str, keep: str = "'") -> str:
+    """A word reduced to its letters, digits and the marks joined to them, in any alphabet, for matching words up.
+    Unlike \\w, it keeps the vowel signs of Telugu or Hindi (కొత్త stays కొత్త, not కతత); underscores go. Arabic's
+    optional vowel marks go, as before: a word means the same with or without them."""
+    import unicodedata
+    return "".join(ch for ch in _AR_OPTIONAL.sub("", str(text or "")) if ch in keep or unicodedata.category(ch)[0] in "LNM")
+
+
+_AR_OPTIONAL = re.compile(r"[\u064B-\u0652\u0670\u0640]")   # Arabic vowel marks and the stretching line
+
+
 def has_hindi(text: str) -> bool:
     return bool(DEVANAGARI.search(text or ""))
 
 
 def needs_roman(text: str) -> bool:
-    """Is this in a script that captions should show in Roman letters instead (Hindi, Urdu, Arabic, Russian-style,
-    Greek or Korean letters)?"""
+    """Is this in a script that captions should show in Roman letters instead (Hindi, Urdu, Arabic, Telugu,
+    Russian-style, Greek or Korean letters)?"""
     text = text or ""
-    return bool(DEVANAGARI.search(text) or OTHER_SCRIPT.search(text) or MORE_SCRIPTS.search(text))
+    return bool(DEVANAGARI.search(text) or OTHER_SCRIPT.search(text) or MORE_SCRIPTS.search(text) or TELUGU.search(text))
 
 
 def drawable(text: str) -> bool:
@@ -238,13 +253,68 @@ def _urdu_word(w: str) -> str:
     return s
 
 
+# ---------------------------------------------------------------- Telugu
+# Telugu keeps the vowel each letter carries, at the end of a word too (కథ -> katha), so there is no dropping as in
+# Hindi: a letter is its consonant, then its vowel sign, else "a", else nothing when the virama (్) joins it to the
+# next one. Spelled the way people type Telugu in chats.
+_TE_VOWELS = {"అ": "a", "ఆ": "aa", "ఇ": "i", "ఈ": "ee", "ఉ": "u", "ఊ": "oo", "ఋ": "ru", "ౠ": "roo", "ఌ": "lu",
+              "ఎ": "e", "ఏ": "e", "ఐ": "ai", "ఒ": "o", "ఓ": "o", "ఔ": "au"}
+_TE_SIGNS = {"ా": "aa", "ి": "i", "ీ": "ee", "ు": "u", "ూ": "oo", "ృ": "ru", "ౄ": "roo", "ె": "e", "ే": "e",
+             "ై": "ai", "ొ": "o", "ో": "o", "ౌ": "au", "ౢ": "lu"}
+_TE_CONS = {"క": "k", "ఖ": "kh", "గ": "g", "ఘ": "gh", "ఙ": "n", "చ": "ch", "ఛ": "chh", "జ": "j", "ఝ": "jh",
+            "ఞ": "n", "ట": "t", "ఠ": "th", "డ": "d", "ఢ": "dh", "ణ": "n", "త": "t", "థ": "th", "ద": "d", "ధ": "dh",
+            "న": "n", "ప": "p", "ఫ": "ph", "బ": "b", "భ": "bh", "మ": "m", "య": "y", "ర": "r", "ఱ": "r", "ల": "l",
+            "ళ": "l", "ఴ": "zh", "వ": "v", "శ": "sh", "ష": "sh", "స": "s", "హ": "h", "ౘ": "ts", "ౙ": "dz", "ౚ": "r"}
+_TE_VIRAMA = "్"
+_TE_LIPS = set("పఫబభమ")
+_TE_OTHER = {"ః": "h", "ఁ": "n", "\u200c": "", "\u200d": "", **{chr(0x0C66 + i): str(i) for i in range(10)}}
+# Common words whose everyday spelling the letters alone would not give.
+_TE_WORDS = {"చాలా": "chala", "బాగుంది": "bagundi", "బాగున్నాను": "bagunnanu", "బాగా": "baga", "రా": "ra",
+             "నా": "naa", "నీ": "nee", "మా": "maa", "ఏంటి": "enti", "ఏమిటి": "emiti", "అండి": "andi", "గారు": "garu",
+             "అన్నా": "anna", "బ్రో": "bro", "ఓకే": "okay", "సూపర్": "super", "థాంక్స్": "thanks", "సబ్‌స్క్రైబ్": "subscribe",
+             "సబ్స్క్రైబ్": "subscribe", "లైక్": "like", "షేర్": "share", "వీడియో": "video", "ఛానల్": "channel"}
+
+
+def _telugu_word(w: str) -> str:
+    if w in _TE_WORDS:
+        return _TE_WORDS[w]
+    out, i = [], 0
+    while i < len(w):
+        ch = w[i]
+        nxt = w[i + 1] if i + 1 < len(w) else ""
+        if ch in _TE_CONS:
+            out.append(_TE_CONS[ch])
+            if nxt == _TE_VIRAMA:
+                i += 2
+                continue
+            if nxt in _TE_SIGNS:
+                out.append(_TE_SIGNS[nxt])
+                i += 2
+                continue
+            out.append("a")                             # the vowel every Telugu letter carries
+        elif ch in _TE_VOWELS:
+            out.append(_TE_VOWELS[ch])
+        elif ch == "ం":                                 # anusvara: m before p, b, m and at the end, n elsewhere
+            out.append("m" if not nxt or nxt in _TE_LIPS or not TELUGU.match(nxt) else "n")
+        elif ch in _TE_OTHER:
+            out.append(_TE_OTHER[ch])
+        elif ch in _TE_SIGNS:                           # a vowel sign with no letter before it: its sound
+            out.append(_TE_SIGNS[ch])
+        elif ch != _TE_VIRAMA:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 _HINDI_RUN = r"[ऀ-ॿ]+"
 _URDU_RUN = r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]+"
 
 
 def to_roman(text: str) -> str:
-    """Every Hindi and Urdu word in the text spelled in Roman letters. Anything else is left exactly as it is."""
+    """Every Hindi, Urdu and Telugu word in the text spelled in Roman letters. Anything else is left exactly as it is."""
     text = text or ""
+    if TELUGU.search(text):
+        text = re.sub(r"[\u0C00-\u0C7F\u200c\u200d]+", lambda m: _telugu_word(m.group(0)), text)
     if DEVANAGARI.search(text):
         text = re.sub(_HINDI_RUN, lambda m: _word(m.group(0)), text)
     if OTHER_SCRIPT.search(text):
@@ -264,5 +334,5 @@ def unicodedata_nfc(s: str) -> str:
 
 
 def words(ws: list) -> list:
-    """Caption words ({'w', 's', 'e'}) with any Hindi or Urdu in Roman letters. Timings are untouched."""
+    """Caption words ({'w', 's', 'e'}) with any Hindi, Urdu or Telugu in Roman letters. Timings are untouched."""
     return [dict(w, w=to_roman(w["w"])) if needs_roman(w.get("w", "")) else w for w in ws]

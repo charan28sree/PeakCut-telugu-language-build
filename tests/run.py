@@ -19,8 +19,12 @@ BASE = f"http://127.0.0.1:{PORT}"
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):   # a window that can't show some letters gets ? instead of a crash
+        sys.stdout.reconfigure(errors="replace")
     data = Path(tempfile.mkdtemp(prefix="peakcut-test-"))
-    env = {**os.environ, "PEAKCUT_DATA": str(data), "PEAKCUT_PORT": str(PORT), "PEAKCUT_PUBLIC_URL": BASE,
+    # PYTHONIOENCODING: each test's output is read as UTF-8 below, so each test writes UTF-8 too. Otherwise, on Windows
+    # a test that prints Hindi, Urdu or Telugu crashes: piped output there is cp1252, which has no such letters.
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PEAKCUT_DATA": str(data), "PEAKCUT_PORT": str(PORT), "PEAKCUT_PUBLIC_URL": BASE,
            "PEAKCUT_HOST": "127.0.0.1", "PEAKCUT_AUTO_RELOAD": "0", "DATABASE_URL": "",
            "PEAKCUT_ACCOUNTS": "1", "PEAKCUT_FETCH_MODEL": "0", "PEAKCUT_UPDATE_CHECK": "0",                   # these tests are about people signing in; tests/test_local.py covers the default
            # nothing outside this machine is contacted: no AI, no email, no Google sign-in

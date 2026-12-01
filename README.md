@@ -113,6 +113,28 @@ offers to download it. Set a creator's language on their Setup page so their liv
 It understands Modern Standard Arabic and everyday dialects, and the AI turns English words said in between
 back into English. Captions on the clips are in English.
 
+### Videos in Telugu
+
+PeakCut can also hear Telugu, with AI4Bharat's IndicConformer Telugu model (MIT licence, about 108 MB). NVIDIA has
+no Telugu model of the kind PeakCut uses, and AI4Bharat's is gated on Hugging Face, so there is no copy for PeakCut
+to download by itself: the model is **sideloaded**, made once and then handed to PeakCut.
+
+1. **Make the archive once** (on Linux or Google Colab; no graphics card needed). Accept the model's conditions at
+   https://huggingface.co/ai4bharat/indicconformer_stt_te_hybrid_ctc_rnnt_large, make a Hugging Face read token,
+   then follow the steps at the top of [`tools/export_telugu_model.py`](tools/export_telugu_model.py). It writes
+   `sherpa-onnx-nemo-indicconformer-te-int8.tar.bz2` and prints its fingerprint (SHA-256).
+2. **Give it to PeakCut**, any one of these ways:
+   - `python -m studio.fetch_model te path/to/sherpa-onnx-nemo-indicconformer-te-int8.tar.bz2`
+   - in `.env`, `PEAKCUT_ASR_MODEL_TE_URL=` the archive's address or path and `PEAKCUT_ASR_MODEL_TE_SHA256=` its
+     fingerprint, then restart and press **Download** in **Settings → Speech models**
+   - copy the unpacked `sherpa-onnx-nemo-indicconformer-te-int8` folder into the `models` folder of PeakCut's data
+     folder
+3. Choose **Telugu** under Options when adding a video, or on a creator's Setup page for their live recordings.
+
+The AI turns English words said in between (written by the model in Telugu letters, like సబ్‌స్క్రైబ్) back into
+English. Captions on the clips are in English, as for Arabic; where Telugu words are kept they are spelled in
+Roman letters, the way people type Telugu in chats (నేను చాలా బాగున్నాను → nenu chala bagunnanu).
+
 ## Settings
 
 Everything is set through environment variables, normally in a `.env` file next to this README.
@@ -152,7 +174,8 @@ python -m studio.admin grant you@example.com
 
 Video work is done with `ffmpeg` and `yt-dlp`. Speech is transcribed with `sherpa-onnx` and NVIDIA's Parakeet
 model (English) and FastConformer Arabic model, both released by NVIDIA under the Creative Commons Attribution 4.0
-licence (CC-BY-4.0). The Arabic model was converted for sherpa-onnx with `tools/export_arabic_model.py`.
+licence (CC-BY-4.0), and AI4Bharat's IndicConformer Telugu model (MIT). The Arabic and Telugu models were converted
+for sherpa-onnx with `tools/export_arabic_model.py` and `tools/export_telugu_model.py`.
 Data is kept per user: accounts in the database (SQLite on your own computer, PostgreSQL on a server), videos and
 clips in each user's own folder. [AGENTS.md](AGENTS.md) is a short map of the code for contributors and AI coding
 assistants.
