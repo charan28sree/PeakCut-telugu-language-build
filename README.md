@@ -3,7 +3,13 @@
 Turn long videos and live streams into captioned vertical clips, ready to post. Free and open source: run it on
 your own computer or server, with your own AI key.
 
-Don't want to run it yourself? Use the hosted version at [peakcut.haziqqasmi.com](https://peakcut.haziqqasmi.com).
+> **Telugu build.** This repository is based on [PeakCut](https://github.com/haziqahmedqasmi/peakcut) and adds
+> **Telugu (తెలుగు)**: clip Telugu videos and live streams, with the Telugu speech model running on your own
+> computer. It needs a one-time setup, described in [Videos in Telugu](#videos-in-telugu). Everything else works as
+> in PeakCut.
+
+Don't want to run it yourself? The hosted version at [peakcut.haziqqasmi.com](https://peakcut.haziqqasmi.com) runs
+the original PeakCut, without Telugu.
 
 Paste a YouTube, Twitch or Kick link (or upload a file) and PeakCut finds the moments worth clipping, cuts them to
 9:16, adds word-by-word captions and a hook, and can post them to your connected accounts. It can also record a
@@ -22,6 +28,9 @@ creator's live stream and clip the highlights while the stream is still running.
   (`PEAKCUT_ACCOUNTS=1`) for email or Google sign-in and an admin dashboard.
 - **Your own AI.** Gemini, OpenAI, Grok, Groq, OpenRouter, Claude, a local model through Ollama, or anything that
   speaks the OpenAI chat format. A working AI key is needed: without one, no clips are made.
+- **Videos in English, Arabic and Telugu.** Speech is written down on your own computer. Telugu (added in this
+  build) uses AI4Bharat's IndicConformer model, and English words said in between come back as English. See
+  [Videos in Telugu](#videos-in-telugu).
 
 ## Quick start
 
@@ -119,17 +128,34 @@ PeakCut can also hear Telugu, with AI4Bharat's IndicConformer Telugu model (MIT 
 no Telugu model of the kind PeakCut uses, and AI4Bharat's is gated on Hugging Face, so there is no copy for PeakCut
 to download by itself: the model is **sideloaded**, made once and then handed to PeakCut.
 
-1. **Make the archive once** (on Linux or Google Colab; no graphics card needed). Accept the model's conditions at
-   https://huggingface.co/ai4bharat/indicconformer_stt_te_hybrid_ctc_rnnt_large, make a Hugging Face read token,
-   then follow the steps at the top of [`tools/export_telugu_model.py`](tools/export_telugu_model.py). It writes
-   `sherpa-onnx-nemo-indicconformer-te-int8.tar.bz2` and prints its fingerprint (SHA-256).
+1. **Make the archive once** (on Linux, WSL on Windows, or Google Colab; no graphics card needed, about 15
+   minutes the first time). Accept the model's conditions at
+   https://huggingface.co/ai4bharat/indicconformer_stt_te_hybrid_ctc_rnnt_large while signed in, and make a
+   Hugging Face token that can read it (a "Read" token; a fine-grained one needs "Read access to contents of all
+   public gated repos you can access"). Then, in a separate Python 3.10 (here made with
+   [uv](https://docs.astral.sh/uv/)), with the versions of 2024 that AI4Bharat's toolkit needs:
+
+   ```bash
+   uv venv -p 3.10 ~/nemo310 && source ~/nemo310/bin/activate
+   uv pip install "torch==2.4.1" --index-url https://download.pytorch.org/whl/cpu
+   uv pip install "nemo_toolkit[asr] @ git+https://github.com/AI4Bharat/NeMo.git@nemo-v2" "pytorch-lightning==2.4.0" \
+                  onnx onnxruntime huggingface_hub
+   HF_TOKEN=hf_... python tools/export_telugu_model.py export
+   ```
+
+   It writes `sherpa-onnx-nemo-indicconformer-te-int8.tar.bz2` (about 108 MB) and prints its fingerprint
+   (SHA-256). [`tools/export_telugu_model.py`](tools/export_telugu_model.py) explains each step. Keep the archive:
+   every computer running this build needs it.
 2. **Give it to PeakCut**, any one of these ways:
    - `python -m studio.fetch_model te path/to/sherpa-onnx-nemo-indicconformer-te-int8.tar.bz2`
    - in `.env`, `PEAKCUT_ASR_MODEL_TE_URL=` the archive's address or path and `PEAKCUT_ASR_MODEL_TE_SHA256=` its
      fingerprint, then restart and press **Download** in **Settings → Speech models**
    - copy the unpacked `sherpa-onnx-nemo-indicconformer-te-int8` folder into the `models` folder of PeakCut's data
      folder
-3. Choose **Telugu** under Options when adding a video, or on a creator's Setup page for their live recordings.
+3. Check it in **Settings → Speech models** (Telugu shows **Ready**), or try it on any Telugu video or audio
+   file first: `python tools/export_telugu_model.py try data/models/sherpa-onnx-nemo-indicconformer-te-int8 clip.mp4`
+   prints what it heard, with times. On a processor it runs about 19 times faster than real time.
+4. Choose **Telugu** under Options when adding a video, or on a creator's Setup page for their live recordings.
 
 The AI turns English words said in between (written by the model in Telugu letters, like సబ్‌స్క్రైబ్) back into
 English. Captions on the clips are in English, as for Arabic; where Telugu words are kept they are spelled in
@@ -200,6 +226,10 @@ and how to update: ask your AI coding assistant to do it (the notice has a sente
 `git pull && pip install -r requirements.txt` in the PeakCut folder and restart it (with Docker:
 `git pull && docker compose up -d --build`). Your `.env`, keys and clips are not touched. Only the two commit ids
 are sent to GitHub; set `PEAKCUT_UPDATE_CHECK=0` to turn the check off.
+
+In this Telugu build, add `PEAKCUT_UPDATE_REPO=charan28sree/PeakCut-telugu-language-build` to `.env`, so the notice
+follows this repository rather than the original PeakCut. The Telugu speech model is kept in the data folder, so
+updating does not remove it.
 
 ## Deploy
 
